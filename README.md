@@ -17,10 +17,10 @@ This project processes Excel files containing colour records and generates uniqu
    - google-generativeai
 
 2. Set up your Gemini API key:
-   - Copy `.env.example` to `.env`
-   - Add your Gemini API key to the `.env` file
-   - **IMPORTANT**: Never commit `.env` to version control
+   - The API key is securely stored in Replit Secrets as `GEMINI_API_KEY`
    - Get your API key from: https://ai.google.dev/
+   - For local development: Copy `.env.example` to `.env` and add your key
+   - **IMPORTANT**: Never commit `.env` to version control
 
 ## Usage
 
