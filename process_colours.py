@@ -74,16 +74,25 @@ Respond with ONLY the shortname, nothing else."""
     raise Exception(f"Failed to generate valid shortname for '{colour_name}' after {max_retries} attempts")
 
 def process_excel_file(source_file):
-    print(f"\n{'='*60}")
-    print(f"Processing: {source_file}")
-    print(f"{'='*60}\n")
+    import time
     
+    print(f"\n{'='*70}")
+    print(f"  COLOUR SHORTNAME GENERATOR")
+    print(f"{'='*70}")
+    print(f"📁 Source File: {source_file}")
+    print(f"⏰ Started at: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f"{'='*70}\n")
+    
+    start_time = time.time()
+    
+    print("🔧 Initializing...")
     model = setup_gemini()
-    print("✓ Gemini AI initialized")
+    print("   ✓ Gemini AI (gemini-2.5-flash) connected")
     
     wb = load_workbook(source_file)
     ws = wb.active
-    print(f"✓ Loaded workbook with {ws.max_row - 1} data rows")
+    total_rows = ws.max_row - 1
+    print(f"   ✓ Loaded Excel file with {total_rows} colour records")
     
     headers = [cell.value for cell in ws[1]]
     
@@ -99,53 +108,91 @@ def process_excel_file(source_file):
         ws['A1'] = 'short_name'
         shortname_col_idx = 0
         colour_name_col_idx += 1
-        print("✓ Created new 'short_name' column")
+        print("   ✓ Created new 'short_name' column")
     
     existing_shortnames = get_existing_shortnames(ws)
-    print(f"✓ Found {len(existing_shortnames)} existing shortnames")
+    print(f"   ✓ Found {len(existing_shortnames)} existing shortnames to avoid duplicates\n")
     
-    print(f"\nGenerating shortnames...\n")
+    print(f"{'='*70}")
+    print(f"  PROCESSING COLOURS")
+    print(f"{'='*70}\n")
     
     updated_count = 0
-    for row_idx, row in enumerate(ws.iter_rows(min_row=2), start=2):
+    skipped_count = 0
+    error_count = 0
+    
+    rows_to_process = list(ws.iter_rows(min_row=2))
+    colors_needing_shortnames = sum(1 for row in rows_to_process if row[colour_name_col_idx].value and not (row[shortname_col_idx].value and str(row[shortname_col_idx].value).strip()))
+    
+    print(f"📊 Summary: {total_rows} total rows, {colors_needing_shortnames} need shortnames\n")
+    
+    for row_idx, row in enumerate(rows_to_process, start=2):
         colour_name = row[colour_name_col_idx].value
         
         if not colour_name or str(colour_name).strip() == "":
-            print(f"Row {row_idx}: Skipping - no colour name")
             continue
         
         current_shortname = row[shortname_col_idx].value
         if current_shortname and str(current_shortname).strip():
-            print(f"Row {row_idx}: '{colour_name}' already has shortname '{current_shortname}' - skipping")
+            skipped_count += 1
             continue
         
-        print(f"Row {row_idx}: Generating shortname for '{colour_name}'...", end=" ")
+        progress = updated_count + error_count + 1
+        percentage = (progress / colors_needing_shortnames * 100) if colors_needing_shortnames > 0 else 0
+        
+        print(f"[{progress}/{colors_needing_shortnames}] ({percentage:.1f}%) Row {row_idx}: '{colour_name[:40]}'")
+        print(f"   Generating...", end=" ", flush=True)
         
         try:
             new_shortname = generate_shortname(model, colour_name, existing_shortnames)
             ws.cell(row=row_idx, column=shortname_col_idx + 1, value=new_shortname)
             existing_shortnames.add(new_shortname)
             updated_count += 1
-            print(f"✓ '{new_shortname}'")
+            print(f"✓ Generated: {new_shortname}")
         except Exception as e:
-            print(f"✗ Error: {e}")
+            error_count += 1
+            print(f"✗ FAILED after retries")
             ws.cell(row=row_idx, column=shortname_col_idx + 1, value="ERROR")
+        
+        if progress % 10 == 0 and progress > 0:
+            elapsed = time.time() - start_time
+            avg_time = elapsed / progress
+            remaining = (colors_needing_shortnames - progress) * avg_time
+            print(f"\n   ⏱️  Progress Update: {progress} processed | ~{remaining/60:.1f} minutes remaining\n")
+    
+    elapsed_time = time.time() - start_time
+    
+    print(f"\n{'='*70}")
+    print(f"  SAVING RESULTS")
+    print(f"{'='*70}\n")
     
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     source_filename = Path(source_file).stem
     output_file = f"output/{source_filename}_processed_{timestamp}.xlsx"
     
+    print("💾 Saving Excel file...", end=" ", flush=True)
     wb.save(output_file)
-    print(f"\n✓ Saved output file: {output_file}")
-    print(f"✓ Updated {updated_count} shortnames")
+    print("✓")
     
     processed_file = f"processed/{Path(source_file).name}"
+    print("📦 Moving source to archive...", end=" ", flush=True)
     shutil.move(source_file, processed_file)
-    print(f"✓ Moved source file to: {processed_file}")
+    print("✓")
     
-    print(f"\n{'='*60}")
-    print("Processing complete!")
-    print(f"{'='*60}\n")
+    print(f"\n{'='*70}")
+    print(f"  ✅ PROCESSING COMPLETE!")
+    print(f"{'='*70}")
+    print(f"\n📈 STATISTICS:")
+    print(f"   • Total colours processed:  {colors_needing_shortnames}")
+    print(f"   • Successfully generated:   {updated_count} ✓")
+    print(f"   • Failed (marked ERROR):    {error_count} ✗")
+    print(f"   • Already had shortnames:   {skipped_count}")
+    print(f"   • Total processing time:    {elapsed_time/60:.1f} minutes")
+    print(f"   • Average per colour:       {elapsed_time/max(colors_needing_shortnames, 1):.1f} seconds")
+    print(f"\n📁 OUTPUT:")
+    print(f"   • Processed file: {output_file}")
+    print(f"   • Archived to:    {processed_file}")
+    print(f"\n{'='*70}\n")
     
     return output_file
 
